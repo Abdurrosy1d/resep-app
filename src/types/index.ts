@@ -89,6 +89,35 @@ export interface SubscriptionPlanInfo {
   popular?: boolean
 }
 
+export interface Subscription {
+  id: number
+  userId: number
+  plan: SubscriptionPlan
+  status: 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED'
+  startDate?: string
+  endDate?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PaymentTransaction {
+  id: number
+  subscriptionId: number
+  userId: number
+  amount: number
+  status: 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED' | 'EXPIRED'
+  paymentMethod?: string
+  externalId?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CheckoutResponse {
+  subscription: Subscription
+  payment: PaymentTransaction
+  message: string
+}
+
 // ─── API Response ────────────────────────────────────────────────────────────
 export interface ApiError {
   message: string

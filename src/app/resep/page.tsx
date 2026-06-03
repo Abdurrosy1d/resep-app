@@ -23,9 +23,12 @@ export default function ResepPage() {
       categoriesApi.getAll(),
       favoritesApi.getAll(),
     ]).then(([rRes, cRes, fRes]) => {
-      setRecipes(rRes.data)
-      setCategories(cRes.data)
-      const favIds = new Set<number>(fRes.data.map((f: { recipeId: number }) => f.recipeId))
+      const recipeList = Array.isArray(rRes.data) ? rRes.data : (rRes.data?.data ?? rRes.data?.recipes ?? [])
+      const categoryList = Array.isArray(cRes.data) ? cRes.data : (cRes.data?.data ?? cRes.data?.categories ?? [])
+      const favoriteList = Array.isArray(fRes.data) ? fRes.data : (fRes.data?.data ?? fRes.data?.favorites ?? [])
+      setRecipes(recipeList)
+      setCategories(categoryList)
+      const favIds = new Set<number>(favoriteList.map((f: { recipeId: number }) => f.recipeId))
       setFavorites(favIds)
     }).finally(() => setLoading(false))
   }, [])
@@ -37,6 +40,13 @@ export default function ResepPage() {
         setFavorites((prev) => { const s = new Set(prev); s.delete(recipeId); return s })
         toast.success('Dihapus dari favorit')
       } else {
+        // Batasi max 5 favorit untuk user FREE
+        const user = (await import('@/lib/auth')).getUser()
+        const isFree = !user?.subscriptionPlan || user.subscriptionPlan === 'FREE'
+        if (isFree && favorites.size >= 5) {
+          toast.error('Paket Gratis hanya bisa simpan 5 favorit. Upgrade untuk favorit tanpa batas!')
+          return
+        }
         await favoritesApi.add(recipeId)
         setFavorites((prev) => new Set(prev).add(recipeId))
         toast.success('Ditambahkan ke favorit')
@@ -47,7 +57,7 @@ export default function ResepPage() {
   }
 
   const filtered = recipes.filter((r) => {
-    const matchSearch = r.title.toLowerCase().includes(search.toLowerCase())
+    const matchSearch = (r.title ?? '').toLowerCase().includes(search.toLowerCase())
     const matchCat = selectedCat ? r.categoryId === selectedCat : true
     return matchSearch && matchCat
   })

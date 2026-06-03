@@ -82,3 +82,17 @@ export const usersApi = {
   getAll: () => api.get('/users'),
   getOne: (id: number) => api.get(`/users/${id}`),
 }
+
+// ─── Subscriptions ───────────────────────────────────────────────────────────
+export const subscriptionsApi = {
+  getPlans: () => api.get('/subscriptions/plans'),
+  checkout: (plan: string) => api.post('/subscriptions/checkout', { plan }),
+  me: () => api.get('/subscriptions/me'),
+}
+
+// ─── Payments ────────────────────────────────────────────────────────────────
+export const paymentsApi = {
+  pay: (paymentId: number, paymentMethod: string) =>
+    api.post('/payments', { paymentId, paymentMethod }),
+  myPayments: () => api.get('/payments/me'),
+}

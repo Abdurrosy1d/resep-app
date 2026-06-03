@@ -18,16 +18,22 @@ export default function HomePage() {
   useEffect(() => {
     Promise.all([recipesApi.getAll(), categoriesApi.getAll()])
       .then(([rRes, cRes]) => {
-        setRecipes(rRes.data)
-        setCategories(cRes.data)
+        // API bisa mengembalikan array langsung atau dibungkus dalam { data: [] }
+        const recipeList = Array.isArray(rRes.data) ? rRes.data : (rRes.data?.data ?? rRes.data?.recipes ?? [])
+        const categoryList = Array.isArray(cRes.data) ? cRes.data : (cRes.data?.data ?? cRes.data?.categories ?? [])
+        setRecipes(recipeList)
+        setCategories(categoryList)
       })
       .finally(() => setLoading(false))
   }, [])
 
-  const filtered = recipes.filter((r) =>
-    r.title.toLowerCase().includes(search.toLowerCase()) ||
-    r.description.toLowerCase().includes(search.toLowerCase())
-  )
+  const filtered = recipes.filter((r) => {
+    const q = search.toLowerCase()
+    return (
+      (r.title ?? '').toLowerCase().includes(q) ||
+      (r.description ?? '').toLowerCase().includes(q)
+    )
+  })
 
   const topRated = [...recipes].sort((a, b) => b.averageRating - a.averageRating).slice(0, 3)
 
