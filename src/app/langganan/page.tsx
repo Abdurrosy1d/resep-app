@@ -97,23 +97,25 @@ export default function LanggananPage() {
   const latestSubscription = subscriptionData?.latestSubscription ?? null
   const currentPlanId =
     activeSubscription?.plan ??
-    latestSubscription?.plan ??
     currentUser?.subscriptionPlan ??
     'FREE'
   const currentPlan =
     SUBSCRIPTION_PLANS.find((plan) => plan.id === currentPlanId) ??
     SUBSCRIPTION_PLANS[0]
-  const currentStatus =
-    activeSubscription?.status ??
-    latestSubscription?.status ??
-    (currentPlanId === 'FREE' ? 'ACTIVE' : 'PENDING')
   const latestPayment = payments[0] ?? null
   const pendingPayment =
     payments.find((payment) => payment.status === 'PENDING') ?? lastCheckout
+  const currentStatus =
+    activeSubscription?.status ??
+    (pendingPayment?.status === 'PENDING'
+      ? 'PENDING'
+      : currentPlanId === 'FREE'
+        ? 'ACTIVE'
+        : latestSubscription?.status ?? 'EXPIRED')
   const currentExpiry =
     activeSubscription?.expiresAt ??
-    latestSubscription?.expiresAt ??
-    currentUser?.subscriptionExpiry
+    currentUser?.subscriptionExpiry ??
+    null
 
   async function loadData(silent = false) {
     if (silent) {
@@ -317,7 +319,10 @@ export default function LanggananPage() {
 
         <section className="grid gap-4 lg:grid-cols-3">
           {SUBSCRIPTION_PLANS.map((plan) => {
-            const isCurrent = currentPlanId === plan.id
+            const isCurrent =
+              plan.id === 'FREE'
+                ? currentPlanId === 'FREE'
+                : activeSubscription?.plan === plan.id
             const isBusy = checkoutPlan === plan.id || (syncing && !isCurrent)
 
             return (

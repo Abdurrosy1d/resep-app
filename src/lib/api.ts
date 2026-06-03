@@ -90,8 +90,17 @@ export const subscriptionsApi = {
 
 export const paymentsApi = {
   getMyPayments: () => api.get<PaymentTransaction[]>('/payments/me'),
-  notify: (payload: PaymentNotificationPayload) =>
-    api.post('/payments/notification', payload),
+  notify: async (payload: PaymentNotificationPayload) => {
+    try {
+      return await api.post('/payments/notification', payload)
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        return api.post('/payments', payload)
+      }
+
+      throw error
+    }
+  },
 }
 
 export const usersApi = {

@@ -11,16 +11,18 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import toast from 'react-hot-toast'
-import { getUser } from '@/lib/auth'
+import { getUser, isAdmin } from '@/lib/auth'
 import Link from 'next/link'
 
 export default function RecipeDetailPage() {
   const { id } = useParams()
   const router = useRouter()
   const currentUser = getUser()
+  const isAdminUser = isAdmin()
 
   // Cek apakah user FREE (tidak berlangganan)
-  const isFreeUser = !currentUser?.subscriptionPlan || currentUser.subscriptionPlan === 'FREE'
+  const isFreeUser =
+    !isAdminUser && (!currentUser?.subscriptionPlan || currentUser.subscriptionPlan === 'FREE')
 
   const [recipe, setRecipe] = useState<Recipe | null>(null)
   const [reviews, setReviews] = useState<Review[]>([])
@@ -58,6 +60,7 @@ export default function RecipeDetailPage() {
         setIsFav(false)
         toast.success('Dihapus dari favorit')
       } else {
+        // Admin tidak dibatasi paket langganan.
         await favoritesApi.add(recipe.id)
         setIsFav(true)
         toast.success('Ditambahkan ke favorit')
@@ -123,7 +126,7 @@ export default function RecipeDetailPage() {
           <ArrowLeft className="w-4 h-4" /> Kembali
         </button>
 
-        {/* Banner upgrade untuk user FREE */}
+        {/* Banner upgrade hanya untuk user non-admin FREE */}
         {isFreeUser && (
           <div className="bg-gradient-to-r from-brand-500 to-orange-400 rounded-2xl p-4 mb-5 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 text-white">

@@ -8,6 +8,7 @@ import DashboardLayout from '@/app/layout-dashboard'
 import { Search, Filter, BookOpen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import toast from 'react-hot-toast'
+import { getUser, isAdmin } from '@/lib/auth'
 
 export default function ResepPage() {
   const [recipes, setRecipes] = useState<Recipe[]>([])
@@ -41,8 +42,8 @@ export default function ResepPage() {
         toast.success('Dihapus dari favorit')
       } else {
         // Batasi max 5 favorit untuk user FREE
-        const user = (await import('@/lib/auth')).getUser()
-        const isFree = !user?.subscriptionPlan || user.subscriptionPlan === 'FREE'
+        const user = getUser()
+        const isFree = !isAdmin() && (!user?.subscriptionPlan || user.subscriptionPlan === 'FREE')
         if (isFree && favorites.size >= 5) {
           toast.error('Paket Gratis hanya bisa simpan 5 favorit. Upgrade untuk favorit tanpa batas!')
           return

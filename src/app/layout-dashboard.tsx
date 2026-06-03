@@ -154,10 +154,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           >
             <Menu className="w-5 h-5" />
           </button>
-          <div className="ml-auto" />
-          <Link href="/" className="text-sm text-gray-400 hover:text-brand-500 transition-colors">
-            Lihat Website
-          </Link>
+          <div className="ml-auto flex items-center gap-2">
+            <Link
+              href="/"
+              className="text-sm text-gray-400 hover:text-brand-500 transition-colors"
+            >
+              Lihat Website
+            </Link>
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-2 rounded-xl border border-red-200 px-3 py-2 text-sm font-medium text-red-500 hover:bg-red-50 transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              Keluar
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 p-4 lg:p-6 animate-fade-in">
