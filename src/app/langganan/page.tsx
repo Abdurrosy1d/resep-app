@@ -1,295 +1,550 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import DashboardLayout from '@/app/layout-dashboard'
 import { SUBSCRIPTION_PLANS } from '@/lib/subscription'
-import { formatCurrency, getErrorMessage } from '@/lib/utils'
-import { getUser } from '@/lib/auth'
-import { subscriptionsApi, paymentsApi } from '@/lib/api'
-import { CheckoutResponse } from '@/types'
-import { Check, Crown, Zap, Loader2, X, CreditCard, Wallet, Building2 } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { paymentsApi, subscriptionsApi } from '@/lib/api'
+import { getToken, getUser, saveAuth } from '@/lib/auth'
+import { cn, formatCurrency, formatDate, getErrorMessage } from '@/lib/utils'
+import {
+  PaymentStatus,
+  PaymentTransaction,
+  SubscriptionMeResponse,
+  SubscriptionPlan,
+  SubscriptionStatus,
+} from '@/types'
+import {
+  AlertCircle,
+  Check,
+  Clock3,
+  CreditCard,
+  Crown,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Wallet,
+} from 'lucide-react'
 import toast from 'react-hot-toast'
 
-const PAYMENT_METHODS = [
-  { id: 'BANK_TRANSFER', label: 'Transfer Bank', icon: Building2 },
-  { id: 'EWALLET', label: 'E-Wallet', icon: Wallet },
-  { id: 'CREDIT_CARD', label: 'Kartu Kredit', icon: CreditCard },
-]
+const subscriptionStatusMeta: Record<
+  SubscriptionStatus,
+  { label: string; className: string }
+> = {
+  PENDING: {
+    label: 'Menunggu pembayaran',
+    className: 'bg-amber-100 text-amber-700',
+  },
+  ACTIVE: {
+    label: 'Aktif',
+    className: 'bg-emerald-100 text-emerald-700',
+  },
+  EXPIRED: {
+    label: 'Kedaluwarsa',
+    className: 'bg-slate-100 text-slate-600',
+  },
+  CANCELLED: {
+    label: 'Dibatalkan',
+    className: 'bg-rose-100 text-rose-700',
+  },
+  FAILED: {
+    label: 'Gagal',
+    className: 'bg-red-100 text-red-700',
+  },
+}
+
+const paymentStatusMeta: Record<
+  PaymentStatus,
+  { label: string; className: string }
+> = {
+  PENDING: {
+    label: 'Pending',
+    className: 'bg-amber-100 text-amber-700',
+  },
+  PAID: {
+    label: 'Lunas',
+    className: 'bg-emerald-100 text-emerald-700',
+  },
+  FAILED: {
+    label: 'Gagal',
+    className: 'bg-red-100 text-red-700',
+  },
+  CANCELLED: {
+    label: 'Dibatalkan',
+    className: 'bg-rose-100 text-rose-700',
+  },
+  EXPIRED: {
+    label: 'Kedaluwarsa',
+    className: 'bg-slate-100 text-slate-600',
+  },
+}
+
+function formatDateOrFallback(date?: string | null) {
+  return date ? formatDate(date) : 'Selamanya'
+}
 
 export default function LanggananPage() {
-  const router = useRouter()
-  const user = getUser()
+  const [subscriptionData, setSubscriptionData] = useState<SubscriptionMeResponse | null>(null)
+  const [payments, setPayments] = useState<PaymentTransaction[]>([])
+  const [loading, setLoading] = useState(true)
+  const [syncing, setSyncing] = useState(false)
+  const [checkoutPlan, setCheckoutPlan] = useState<SubscriptionPlan | null>(null)
+  const [lastCheckout, setLastCheckout] = useState<PaymentTransaction | null>(null)
 
-  // Modal state
-  const [showModal, setShowModal] = useState(false)
-  const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
-  const [selectedMethod, setSelectedMethod] = useState('BANK_TRANSFER')
-  const [checkout, setCheckout] = useState<CheckoutResponse | null>(null)
-  const [step, setStep] = useState<'method' | 'confirm' | 'processing'>('method')
-  const [loading, setLoading] = useState(false)
+  const currentUser = subscriptionData?.user ?? getUser()
+  const activeSubscription = subscriptionData?.activeSubscription ?? null
+  const latestSubscription = subscriptionData?.latestSubscription ?? null
+  const currentPlanId =
+    activeSubscription?.plan ??
+    latestSubscription?.plan ??
+    currentUser?.subscriptionPlan ??
+    'FREE'
+  const currentPlan =
+    SUBSCRIPTION_PLANS.find((plan) => plan.id === currentPlanId) ??
+    SUBSCRIPTION_PLANS[0]
+  const currentStatus =
+    activeSubscription?.status ??
+    latestSubscription?.status ??
+    (currentPlanId === 'FREE' ? 'ACTIVE' : 'PENDING')
+  const latestPayment = payments[0] ?? null
+  const pendingPayment =
+    payments.find((payment) => payment.status === 'PENDING') ?? lastCheckout
+  const currentExpiry =
+    activeSubscription?.expiresAt ??
+    latestSubscription?.expiresAt ??
+    currentUser?.subscriptionExpiry
 
-  // Aktif subscription
-  const [activePlan, setActivePlan] = useState<string>(user?.subscriptionPlan ?? 'FREE')
+  async function loadData(silent = false) {
+    if (silent) {
+      setSyncing(true)
+    } else {
+      setLoading(true)
+    }
+
+    try {
+      const [subscriptionRes, paymentRes] = await Promise.all([
+        subscriptionsApi.getMe(),
+        paymentsApi.getMyPayments(),
+      ])
+
+      setSubscriptionData(subscriptionRes.data)
+      setPayments(
+        [...paymentRes.data].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        )
+      )
+
+      const token = getToken()
+      if (token) {
+        saveAuth(token, subscriptionRes.data.user)
+      }
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    } finally {
+      if (silent) {
+        setSyncing(false)
+      } else {
+        setLoading(false)
+      }
+    }
+  }
 
   useEffect(() => {
-    subscriptionsApi.me()
-      .then((res) => {
-        const sub = Array.isArray(res.data) ? res.data[0] : res.data
-        if (sub?.plan) setActivePlan(sub.plan)
-      })
-      .catch(() => {/* abaikan jika belum ada */})
+    loadData()
   }, [])
 
-  async function handlePilih(planId: string) {
-    if (!user) {
-      toast.error('Silakan login terlebih dahulu')
-      router.push('/login')
+  async function handleCheckout(plan: SubscriptionPlan) {
+    if (plan === 'FREE') {
       return
     }
-    setSelectedPlan(planId)
-    setStep('method')
-    setShowModal(true)
-  }
 
-  async function handleCheckout() {
-    if (!selectedPlan) return
-    setLoading(true)
+    setCheckoutPlan(plan)
+
     try {
-      const res = await subscriptionsApi.checkout(selectedPlan)
-      setCheckout(res.data)
-      setStep('confirm')
-    } catch (err) {
-      toast.error(getErrorMessage(err))
+      const response = await subscriptionsApi.checkout(plan)
+      const payment = response.data.payment
+
+      setLastCheckout(payment)
+      toast.success(
+        `${response.data.message} Buka halaman pembayaran untuk menyelesaikan transaksi.`
+      )
+
+      if (payment.paymentUrl && typeof window !== 'undefined') {
+        window.open(payment.paymentUrl, '_blank', 'noopener,noreferrer')
+      }
+
+      await loadData(true)
+    } catch (error) {
+      toast.error(getErrorMessage(error))
     } finally {
-      setLoading(false)
+      setCheckoutPlan(null)
     }
   }
 
-  async function handleBayar() {
-    if (!checkout?.payment?.id) return
-    setStep('processing')
-    setLoading(true)
+  async function handleMarkPaid(payment: PaymentTransaction) {
+    setSyncing(true)
+
     try {
-      await paymentsApi.pay(checkout.payment.id, selectedMethod)
-      toast.success('Pembayaran berhasil!')
-      setShowModal(false)
-      router.push(`/langganan/sukses?plan=${selectedPlan}`)
-    } catch (err) {
-      toast.error(getErrorMessage(err))
-      setStep('confirm')
-    } finally {
-      setLoading(false)
+      await paymentsApi.notify({
+        orderId: payment.orderId,
+        status: 'PAID',
+      })
+
+      toast.success('Pembayaran berhasil dikonfirmasi.')
+      setLastCheckout(null)
+      await loadData(true)
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+      setSyncing(false)
     }
   }
 
-  const planInfo = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlan)
+  if (loading) {
+    return (
+      <DashboardLayout>
+        <div className="flex min-h-[60vh] items-center justify-center">
+          <div className="flex items-center gap-3 text-gray-500">
+            <Loader2 className="h-5 w-5 animate-spin text-brand-500" />
+            <span>Memuat status langganan...</span>
+          </div>
+        </div>
+      </DashboardLayout>
+    )
+  }
 
   return (
     <DashboardLayout>
-      <div className="max-w-4xl mx-auto">
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center gap-2 bg-brand-50 text-brand-600 px-4 py-1.5 rounded-full text-sm font-medium mb-4">
-            <Crown className="w-4 h-4" />
-            Pilih Paket Langganan
-          </div>
-          <h1 className="font-display text-3xl font-bold text-gray-900 mb-2">
-            Tingkatkan Pengalaman Memasakmu
-          </h1>
-          <p className="text-gray-500">
-            Pilih paket yang sesuai dengan kebutuhanmu. Batalkan kapan saja.
-          </p>
-        </div>
+      <div className="mx-auto max-w-6xl space-y-8">
+        <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-brand-600 via-brand-500 to-orange-500 p-6 text-white shadow-xl">
+          <div className="absolute inset-0 opacity-20 [background-image:radial-gradient(circle_at_20%_20%,white_0,transparent_30%),radial-gradient(circle_at_80%_10%,white_0,transparent_25%),radial-gradient(circle_at_50%_80%,white_0,transparent_20%)]" />
+          <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-1.5 text-sm font-medium backdrop-blur">
+                <ShieldCheck className="h-4 w-4" />
+                Payment Center
+              </div>
+              <h1 className="mt-4 font-display text-3xl font-bold leading-tight md:text-4xl">
+                Kelola langganan, checkout, dan riwayat pembayaran di satu tempat
+              </h1>
+              <p className="mt-3 max-w-xl text-sm text-brand-50/90 md:text-base">
+                Pilih paket yang cocok untuk akunmu, buka halaman pembayaran simulasi,
+                lalu konfirmasi statusnya dari sini. Cocok untuk demo alur payment gateway
+                sebelum dipindah ke provider seperti Midtrans atau Xendit.
+              </p>
+            </div>
 
-        {/* Plan cards */}
-        <div className="grid md:grid-cols-3 gap-5">
+            <div className="grid gap-3 sm:grid-cols-3 lg:w-[42rem]">
+              <div className="rounded-2xl bg-white/15 p-4 backdrop-blur">
+                <p className="text-xs uppercase tracking-wide text-white/70">Paket Aktif</p>
+                <p className="mt-2 text-xl font-semibold">{currentPlan.name}</p>
+                <p className="text-sm text-white/80">
+                  {currentPlan.price === 0 ? 'Gratis' : formatCurrency(currentPlan.price)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white/15 p-4 backdrop-blur">
+                <p className="text-xs uppercase tracking-wide text-white/70">Status</p>
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-medium">
+                    {currentStatus === 'ACTIVE' && currentPlanId === 'FREE'
+                      ? 'Aktif Gratis'
+                      : subscriptionStatusMeta[currentStatus].label}
+                  </span>
+                </div>
+                <p className="mt-2 text-sm text-white/80">
+                  Pembaruan mengikuti transaksi terbaru
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white/15 p-4 backdrop-blur">
+                <p className="text-xs uppercase tracking-wide text-white/70">Berlaku Sampai</p>
+                <p className="mt-2 text-lg font-semibold">
+                  {formatDateOrFallback(currentExpiry)}
+                </p>
+                <p className="text-sm text-white/80">
+                  {latestPayment
+                    ? `Transaksi terakhir: ${paymentStatusMeta[latestPayment.status].label}`
+                    : 'Belum ada transaksi'}
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {currentStatus === 'PENDING' && pendingPayment?.status === 'PENDING' && (
+          <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="mt-0.5 h-5 w-5 text-amber-500" />
+                <div>
+                  <p className="font-semibold text-amber-900">Pembayaran masih pending</p>
+                  <p className="text-sm text-amber-800">
+                    Order <span className="font-mono">{pendingPayment.orderId}</span> masih{' '}
+                    {paymentStatusMeta[pendingPayment.status].label.toLowerCase()}. Buka
+                    link pembayaran atau gunakan konfirmasi demo jika sudah selesai.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {pendingPayment.paymentUrl && (
+                  <a
+                    href={pendingPayment.paymentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-secondary border-amber-200 bg-white text-amber-800 hover:bg-amber-100"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    Buka Pembayaran
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleMarkPaid(pendingPayment)}
+                  disabled={syncing}
+                  className="btn-primary bg-amber-600 hover:bg-amber-700"
+                >
+                  {syncing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Check className="h-4 w-4" />
+                  )}
+                  Konfirmasi Demo
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className="grid gap-4 lg:grid-cols-3">
           {SUBSCRIPTION_PLANS.map((plan) => {
-            const isCurrent = activePlan === plan.id || (!activePlan && plan.id === 'FREE')
+            const isCurrent = currentPlanId === plan.id
+            const isBusy = checkoutPlan === plan.id || (syncing && !isCurrent)
+
             return (
               <div
                 key={plan.id}
                 className={cn(
-                  'card p-6 relative overflow-hidden',
-                  plan.popular && 'ring-2 ring-brand-500'
+                  'card relative overflow-hidden p-6 transition-all',
+                  plan.popular && 'ring-2 ring-brand-500',
+                  isCurrent && 'border-brand-200 bg-brand-50/40 shadow-md'
                 )}
               >
                 {plan.popular && (
-                  <div className="absolute top-0 right-0 bg-brand-500 text-white text-xs font-bold px-3 py-1 rounded-bl-xl">
+                  <div className="absolute right-0 top-0 rounded-bl-xl bg-brand-500 px-3 py-1 text-xs font-bold text-white">
                     Populer
                   </div>
                 )}
+
                 {isCurrent && (
-                  <div className="absolute top-0 left-0 bg-green-500 text-white text-xs font-bold px-3 py-1 rounded-br-xl">
-                    Aktif
+                  <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">
+                    <Check className="h-3.5 w-3.5" />
+                    Paket Saat Ini
                   </div>
                 )}
 
-                <div className={cn('w-10 h-10 rounded-xl bg-gradient-to-br mb-4 flex items-center justify-center', plan.color)}>
+                <div
+                  className={cn(
+                    'mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br',
+                    plan.color
+                  )}
+                >
                   {plan.id === 'PRO' ? (
-                    <Crown className="w-5 h-5 text-white" />
+                    <Crown className="h-5 w-5 text-white" />
                   ) : plan.id === 'BASIC' ? (
-                    <Zap className="w-5 h-5 text-white" />
+                    <Sparkles className="h-5 w-5 text-white" />
                   ) : (
-                    <Check className="w-5 h-5 text-white" />
+                    <Wallet className="h-5 w-5 text-white" />
                   )}
                 </div>
 
-                <h3 className="font-display text-xl font-bold text-gray-900 mb-1">{plan.name}</h3>
-                <div className="mb-4">
-                  <span className="text-2xl font-bold text-gray-900">
+                <h3 className="font-display text-xl font-bold text-gray-900">{plan.name}</h3>
+                <p className="mt-1 text-sm text-gray-500">
+                  {plan.price === 0 ? 'Paket default selamanya' : `${plan.period} billing`}
+                </p>
+
+                <div className="mt-4 flex items-end gap-2">
+                  <span className="text-3xl font-bold text-gray-900">
                     {plan.price === 0 ? 'Gratis' : formatCurrency(plan.price)}
                   </span>
                   {plan.price > 0 && (
-                    <span className="text-sm text-gray-400 ml-1">/{plan.period.replace('per ', '')}</span>
+                    <span className="pb-1 text-sm text-gray-400">
+                      /{plan.period.replace('per ', '')}
+                    </span>
                   )}
                 </div>
 
-                <ul className="space-y-2 mb-6">
-                  {plan.features.map((f) => (
-                    <li key={f} className="flex items-start gap-2 text-sm text-gray-600">
-                      <Check className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
-                      {f}
+                <ul className="mt-5 space-y-2">
+                  {plan.features.map((feature) => (
+                    <li key={feature} className="flex items-start gap-2 text-sm text-gray-600">
+                      <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-green-500" />
+                      <span>{feature}</span>
                     </li>
                   ))}
                 </ul>
 
                 <button
-                  onClick={() => handlePilih(plan.id)}
-                  disabled={isCurrent || plan.id === 'FREE'}
+                  type="button"
+                  onClick={() => handleCheckout(plan.id)}
+                  disabled={isCurrent || plan.id === 'FREE' || isBusy}
                   className={cn(
-                    'w-full py-2.5 rounded-xl text-sm font-medium transition-all',
+                    'mt-6 w-full',
                     isCurrent
-                      ? 'bg-gray-100 text-gray-400 cursor-default'
+                      ? 'btn-secondary cursor-default bg-gray-100 text-gray-400'
                       : plan.popular
-                      ? 'bg-brand-500 text-white hover:bg-brand-600'
-                      : plan.id === 'PRO'
-                      ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                      : 'btn-secondary'
+                        ? 'btn-primary'
+                        : 'btn-secondary'
                   )}
                 >
-                  {isCurrent ? 'Paket Saat Ini' : plan.id === 'FREE' ? 'Paket Default' : `Pilih ${plan.name}`}
+                  {isBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CreditCard className="h-4 w-4" />
+                  )}
+                  {isCurrent
+                    ? 'Paket Saat Ini'
+                    : plan.id === 'FREE'
+                      ? 'Paket Default'
+                      : checkoutPlan === plan.id
+                        ? 'Menyiapkan Checkout...'
+                        : `Pilih ${plan.name}`}
                 </button>
               </div>
             )
           })}
-        </div>
+        </section>
 
-        <p className="text-center text-sm text-gray-400 mt-8">
-          Semua paket berbayar dilindungi oleh garansi uang kembali 7 hari.
-          Butuh bantuan? Hubungi support kami.
-        </p>
-      </div>
-
-      {/* ── Modal Pembayaran ─────────────────────────────────────────── */}
-      {showModal && planInfo && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-md shadow-xl">
-            {/* Header */}
-            <div className="flex items-center justify-between p-5 border-b border-gray-100">
-              <h3 className="font-display text-lg font-bold">
-                {step === 'method' && 'Pilih Metode Pembayaran'}
-                {step === 'confirm' && 'Konfirmasi Pembayaran'}
-                {step === 'processing' && 'Memproses Pembayaran'}
-              </h3>
-              {step !== 'processing' && (
-                <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600">
-                  <X className="w-5 h-5" />
-                </button>
-              )}
+        <section className="card p-6">
+          <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div>
+              <h2 className="font-display text-2xl font-bold text-gray-900">
+                Riwayat Pembayaran
+              </h2>
+              <p className="text-sm text-gray-500">
+                Semua transaksi checkout dan status pembayaran terbaru.
+              </p>
             </div>
 
-            <div className="p-5">
-              {/* Ringkasan paket */}
-              <div className="bg-gray-50 rounded-xl p-4 mb-5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-gray-500">Paket dipilih</p>
-                    <p className="font-bold text-gray-900">{planInfo.name}</p>
-                    <p className="text-xs text-gray-400">{planInfo.period}</p>
+            <button
+              type="button"
+              onClick={() => loadData(true)}
+              disabled={syncing}
+              className="btn-secondary"
+            >
+              {syncing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              Muat Ulang
+            </button>
+          </div>
+
+          {payments.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 p-8 text-center text-sm text-gray-500">
+              Belum ada riwayat pembayaran. Checkout paket berbayar untuk membuat transaksi
+              pertama.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {payments.map((payment) => (
+                <div
+                  key={payment.id}
+                  className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm"
+                >
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-sm font-semibold text-gray-900">
+                          {payment.orderId}
+                        </span>
+                        <span
+                          className={cn(
+                            'badge',
+                            paymentStatusMeta[payment.status].className
+                          )}
+                        >
+                          {paymentStatusMeta[payment.status].label}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
+                        <span className="flex items-center gap-1.5">
+                          <Wallet className="h-4 w-4 text-brand-500" />
+                          {payment.subscription?.plan ?? 'Subscription'}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <Clock3 className="h-4 w-4 text-gray-400" />
+                          {formatDate(payment.createdAt)}
+                        </span>
+                        <span className="font-medium text-gray-700">
+                          {formatCurrency(payment.grossAmount)}
+                        </span>
+                      </div>
+
+                      <p className="mt-1 text-xs text-gray-400">
+                        Provider: {payment.provider}
+                        {payment.paidAt ? ` | Dibayar: ${formatDate(payment.paidAt)}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {payment.paymentUrl && payment.status === 'PENDING' && (
+                        <a
+                          href={payment.paymentUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn-secondary"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                          Buka
+                        </a>
+                      )}
+
+                      {payment.status === 'PENDING' && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkPaid(payment)}
+                          disabled={syncing}
+                          className="btn-primary"
+                        >
+                          {syncing ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Check className="h-4 w-4" />
+                          )}
+                          Konfirmasi Demo
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-xl font-bold text-brand-600">{formatCurrency(planInfo.price)}</p>
                 </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-3xl border border-brand-100 bg-brand-50/60 p-5">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-start gap-3">
+              <Sparkles className="mt-0.5 h-5 w-5 text-brand-500" />
+              <div>
+                <p className="font-semibold text-gray-900">Skenario demo payment</p>
+                <p className="text-sm text-gray-600">
+                  Checkout akan membuka payment URL simulasi. Setelah itu kamu bisa
+                  menandai transaksi sebagai lunas untuk menguji alur update status.
+                </p>
               </div>
+            </div>
 
-              {/* Step: Pilih metode */}
-              {step === 'method' && (
-                <>
-                  <p className="text-sm font-medium text-gray-700 mb-3">Metode Pembayaran</p>
-                  <div className="space-y-2 mb-5">
-                    {PAYMENT_METHODS.map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => setSelectedMethod(m.id)}
-                        className={cn(
-                          'w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-colors',
-                          selectedMethod === m.id
-                            ? 'border-brand-500 bg-brand-50 text-brand-700'
-                            : 'border-gray-200 hover:border-gray-300'
-                        )}
-                      >
-                        <m.icon className="w-5 h-5" />
-                        <span className="text-sm font-medium">{m.label}</span>
-                        {selectedMethod === m.id && (
-                          <Check className="w-4 h-4 ml-auto text-brand-500" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    onClick={handleCheckout}
-                    disabled={loading}
-                    className="btn-primary w-full justify-center"
-                  >
-                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                    {loading ? 'Membuat Transaksi...' : 'Lanjutkan'}
-                  </button>
-                </>
-              )}
-
-              {/* Step: Konfirmasi */}
-              {step === 'confirm' && checkout && (
-                <>
-                  <div className="space-y-2 mb-5 text-sm">
-                    <div className="flex justify-between text-gray-600">
-                      <span>ID Transaksi</span>
-                      <span className="font-mono text-gray-800">#{checkout.payment?.id}</span>
-                    </div>
-                    <div className="flex justify-between text-gray-600">
-                      <span>Metode</span>
-                      <span className="font-medium text-gray-800">
-                        {PAYMENT_METHODS.find(m => m.id === selectedMethod)?.label}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-gray-600 pt-2 border-t border-gray-100">
-                      <span className="font-semibold">Total</span>
-                      <span className="font-bold text-gray-900">{formatCurrency(planInfo.price)}</span>
-                    </div>
-                  </div>
-                  <div className="flex gap-3">
-                    <button onClick={() => setStep('method')} className="btn-secondary flex-1">
-                      Kembali
-                    </button>
-                    <button onClick={handleBayar} disabled={loading} className="btn-primary flex-1 justify-center">
-                      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                      {loading ? 'Memproses...' : 'Bayar Sekarang'}
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {/* Step: Processing */}
-              {step === 'processing' && (
-                <div className="text-center py-6">
-                  <Loader2 className="w-10 h-10 animate-spin text-brand-500 mx-auto mb-3" />
-                  <p className="font-medium text-gray-800">Memproses pembayaran...</p>
-                  <p className="text-sm text-gray-400 mt-1">Mohon tunggu sebentar</p>
-                </div>
-              )}
+            <div className="text-sm text-gray-500">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-brand-600">
+                <ShieldCheck className="h-4 w-4" />
+                Aman untuk demo internal
+              </span>
             </div>
           </div>
-        </div>
-      )}
+        </section>
+      </div>
     </DashboardLayout>
   )
 }

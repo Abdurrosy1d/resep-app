@@ -27,6 +27,8 @@ Frontend web resep online yang dibangun dengan **Next.js 14 App Router**, **Tail
 - Beri rating dan ulasan (buat, edit, hapus)
 - Lihat semua ulasan sendiri
 - Halaman langganan (FREE / BASIC / PRO)
+- Checkout pembayaran simulasi dan riwayat transaksi
+- Konfirmasi status pembayaran demo dari UI
 
 ### Admin
 - Dashboard statistik (jumlah resep, kategori, pengguna)
@@ -128,6 +130,11 @@ src/
 | POST | `/reviews/recipe/:id` | Buat ulasan |
 | PATCH | `/reviews/recipe/:id` | Edit ulasan |
 | DELETE | `/reviews/recipe/:id` | Hapus ulasan |
+| GET | `/subscriptions/plans` | Daftar paket langganan |
+| GET | `/subscriptions/me` | Status langganan saya |
+| POST | `/subscriptions/checkout` | Buat checkout paket |
+| GET | `/payments/me` | Riwayat pembayaran saya |
+| POST | `/payments/notification` | Simulasi konfirmasi pembayaran |
 
 ## Akun Default
 
@@ -141,4 +148,4 @@ Admin:
 
 - Token JWT disimpan di Cookie (expires 1 hari)
 - Route `/admin/*` otomatis redirect ke `/login` jika belum login
-- Fitur pembayaran subscription masih dummy (siap diintegrasikan dengan payment gateway)
+- Fitur pembayaran subscription sudah terhubung ke endpoint backend dan masih memakai checkout simulasi

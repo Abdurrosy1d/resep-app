@@ -32,12 +32,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
-    const u = getUser()
-    if (!u) {
-      router.push('/login')
-      return
+    const syncUser = () => {
+      const u = getUser()
+
+      if (!u) {
+        setUser(null)
+        router.push('/login')
+        return
+      }
+
+      setUser(u)
     }
-    setUser(u)
+
+    syncUser()
+
+    const handleAuthUpdate = () => {
+      syncUser()
+    }
+
+    window.addEventListener('auth-updated', handleAuthUpdate)
+
+    return () => {
+      window.removeEventListener('auth-updated', handleAuthUpdate)
+    }
   }, [router])
 
   function handleLogout() {

@@ -1,5 +1,12 @@
 import axios from 'axios'
 import Cookies from 'js-cookie'
+import type {
+  CheckoutSubscriptionResponse,
+  PaymentNotificationPayload,
+  PaymentTransaction,
+  SubscriptionMeResponse,
+  SubscriptionPlanDetails,
+} from '@/types'
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api'
 
@@ -8,31 +15,32 @@ export const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
-// Attach token to every request
 api.interceptors.request.use((config) => {
   const token = Cookies.get('token')
+
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+
   return config
 })
 
-// Handle 401 globally
 api.interceptors.response.use(
-  (res) => res,
-  (err) => {
-    if (err.response?.status === 401) {
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
       Cookies.remove('token')
       Cookies.remove('user')
+
       if (typeof window !== 'undefined') {
         window.location.href = '/login'
       }
     }
-    return Promise.reject(err)
+
+    return Promise.reject(error)
   }
 )
 
-// ─── Auth ────────────────────────────────────────────────────────────────────
 export const authApi = {
   login: (email: string, password: string) =>
     api.post('/auth/login', { email, password }),
@@ -41,7 +49,6 @@ export const authApi = {
   me: () => api.get('/users/me'),
 }
 
-// ─── Recipes ─────────────────────────────────────────────────────────────────
 export const recipesApi = {
   getAll: () => api.get('/recipes'),
   getOne: (id: number) => api.get(`/recipes/${id}`),
@@ -50,7 +57,6 @@ export const recipesApi = {
   delete: (id: number) => api.delete(`/recipes/${id}`),
 }
 
-// ─── Categories ──────────────────────────────────────────────────────────────
 export const categoriesApi = {
   getAll: () => api.get('/categories'),
   getOne: (id: number) => api.get(`/categories/${id}`),
@@ -59,14 +65,12 @@ export const categoriesApi = {
   delete: (id: number) => api.delete(`/categories/${id}`),
 }
 
-// ─── Favorites ───────────────────────────────────────────────────────────────
 export const favoritesApi = {
   getAll: () => api.get('/favorites'),
   add: (recipeId: number) => api.post(`/favorites/${recipeId}`),
   remove: (recipeId: number) => api.delete(`/favorites/${recipeId}`),
 }
 
-// ─── Reviews ─────────────────────────────────────────────────────────────────
 export const reviewsApi = {
   getByRecipe: (recipeId: number) => api.get(`/reviews/recipe/${recipeId}`),
   getMyReviews: () => api.get('/reviews/me'),
@@ -77,22 +81,20 @@ export const reviewsApi = {
   delete: (recipeId: number) => api.delete(`/reviews/recipe/${recipeId}`),
 }
 
-// ─── Users (admin) ───────────────────────────────────────────────────────────
+export const subscriptionsApi = {
+  getPlans: () => api.get<SubscriptionPlanDetails[]>('/subscriptions/plans'),
+  getMe: () => api.get<SubscriptionMeResponse>('/subscriptions/me'),
+  checkout: (plan: 'FREE' | 'BASIC' | 'PRO') =>
+    api.post<CheckoutSubscriptionResponse>('/subscriptions/checkout', { plan }),
+}
+
+export const paymentsApi = {
+  getMyPayments: () => api.get<PaymentTransaction[]>('/payments/me'),
+  notify: (payload: PaymentNotificationPayload) =>
+    api.post('/payments/notification', payload),
+}
+
 export const usersApi = {
   getAll: () => api.get('/users'),
   getOne: (id: number) => api.get(`/users/${id}`),
-}
-
-// ─── Subscriptions ───────────────────────────────────────────────────────────
-export const subscriptionsApi = {
-  getPlans: () => api.get('/subscriptions/plans'),
-  checkout: (plan: string) => api.post('/subscriptions/checkout', { plan }),
-  me: () => api.get('/subscriptions/me'),
-}
-
-// ─── Payments ────────────────────────────────────────────────────────────────
-export const paymentsApi = {
-  pay: (paymentId: number, paymentMethod: string) =>
-    api.post('/payments', { paymentId, paymentMethod }),
-  myPayments: () => api.get('/payments/me'),
 }

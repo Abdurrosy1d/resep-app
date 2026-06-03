@@ -4,11 +4,17 @@ import { User } from '@/types'
 export function saveAuth(token: string, user: User) {
   Cookies.set('token', token, { expires: 1 })
   Cookies.set('user', JSON.stringify(user), { expires: 1 })
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('auth-updated'))
+  }
 }
 
 export function clearAuth() {
   Cookies.remove('token')
   Cookies.remove('user')
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('auth-updated'))
+  }
 }
 
 export function getToken(): string | undefined {

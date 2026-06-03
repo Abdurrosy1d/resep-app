@@ -1,4 +1,3 @@
-// ─── Auth ───────────────────────────────────────────────────────────────────
 export interface User {
   id: number
   name: string
@@ -7,7 +6,7 @@ export interface User {
   createdAt: string
   updatedAt: string
   subscriptionPlan?: 'FREE' | 'BASIC' | 'PRO'
-  subscriptionExpiry?: string
+  subscriptionExpiry?: string | null
 }
 
 export interface AuthResponse {
@@ -26,7 +25,6 @@ export interface RegisterDto {
   password: string
 }
 
-// ─── Category ────────────────────────────────────────────────────────────────
 export interface Category {
   id: number
   name: string
@@ -35,7 +33,6 @@ export interface Category {
   updatedAt: string
 }
 
-// ─── Recipe ──────────────────────────────────────────────────────────────────
 export interface Recipe {
   id: number
   title: string
@@ -55,7 +52,6 @@ export interface Recipe {
   isFavorited?: boolean
 }
 
-// ─── Review ──────────────────────────────────────────────────────────────────
 export interface Review {
   id: number
   rating: number
@@ -67,7 +63,6 @@ export interface Review {
   updatedAt: string
 }
 
-// ─── Favorite ────────────────────────────────────────────────────────────────
 export interface Favorite {
   id: number
   userId: number
@@ -76,7 +71,6 @@ export interface Favorite {
   createdAt: string
 }
 
-// ─── Subscription ────────────────────────────────────────────────────────────
 export type SubscriptionPlan = 'FREE' | 'BASIC' | 'PRO'
 
 export interface SubscriptionPlanInfo {
@@ -89,36 +83,79 @@ export interface SubscriptionPlanInfo {
   popular?: boolean
 }
 
-export interface Subscription {
+export interface SubscriptionPlanDetails {
+  id: SubscriptionPlan
+  name: string
+  price: number
+  periodDays: number
+  periodLabel: string
+  features: string[]
+  popular?: boolean
+}
+
+export type SubscriptionStatus = 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'FAILED'
+
+export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED' | 'EXPIRED'
+
+export interface SubscriptionSnapshot {
   id: number
-  userId: number
   plan: SubscriptionPlan
-  status: 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED'
-  startDate?: string
-  endDate?: string
+  status: SubscriptionStatus
+  amount: number
+  currency: string
+  periodDays: number
+  startsAt?: string | null
+  expiresAt?: string | null
   createdAt: string
   updatedAt: string
 }
 
 export interface PaymentTransaction {
   id: number
+  orderId: string
   subscriptionId: number
   userId: number
-  amount: number
-  status: 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED' | 'EXPIRED'
-  paymentMethod?: string
-  externalId?: string
+  provider: string
+  status: PaymentStatus
+  paymentToken: string
+  paymentUrl?: string | null
+  grossAmount: number
+  paidAt?: string | null
   createdAt: string
   updatedAt: string
+  subscription?: SubscriptionSnapshot | null
+  amount?: number
+  paymentMethod?: string
+  externalId?: string
 }
 
-export interface CheckoutResponse {
-  subscription: Subscription
-  payment: PaymentTransaction
+export interface SubscriptionRecord extends SubscriptionSnapshot {
+  userId: number
+  paymentTransaction?: PaymentTransaction | null
+}
+
+export interface SubscriptionMeResponse {
+  user: User
+  activeSubscription: SubscriptionRecord | null
+  latestSubscription: SubscriptionRecord | null
+}
+
+export interface CheckoutSubscriptionResponse {
   message: string
+  plan: SubscriptionPlanDetails
+  user: User
+  subscription: SubscriptionRecord | null
+  payment: PaymentTransaction
 }
 
-// ─── API Response ────────────────────────────────────────────────────────────
+export interface PaymentNotificationPayload {
+  orderId: string
+  status: PaymentStatus
+}
+
+export type Subscription = SubscriptionRecord
+export type CheckoutResponse = CheckoutSubscriptionResponse
+
 export interface ApiError {
   message: string
   statusCode: number
